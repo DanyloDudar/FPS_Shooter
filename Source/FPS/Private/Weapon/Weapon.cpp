@@ -32,6 +32,11 @@ AWeapon::AWeapon()
 	
 	AimFieldOfView = 65.f;
 	TraceRadius = 5.f;
+	FireTime = 0.5f;
+	MagCapacity = 10;
+	Ammo = 5;
+	StartingCarriedAmmo = 10;
+	Sequence = 0;
 }
 
 void AWeapon::OnRep_Instigator()
@@ -98,21 +103,41 @@ void AWeapon::WeaponTrace(FHitResult& OutHit, float TraceLength)
 			QueryParams,
 			ResponseParams);
 		
-		// DrawDebugSphereTraceSingle(GetWorld(),
-		// 	Start, End, TraceRadius,
-		// 	EDrawDebugTrace::ForDuration,
-		// 	bHit,
-		// 	OutHit,
-		// 	FColor::Green,
-		// 	FColor::Red, 5.f);
+		if (!bHit)
+		{
+			OutHit.ImpactPoint = End;
+		}
+		
 	}
 }
 
 void AWeapon::LocalFire(const FVector& ImpactPoint, const FVector& ImpactNormal,
 	TEnumAsByte<EPhysicalSurface> ImpactSurfaceType, bool bIsFirstPerson)
 {
-	// local fire stuff...
 	FireEffects(ImpactPoint, ImpactNormal, ImpactSurfaceType, bIsFirstPerson);
+	
+	if (GetInstigator()->IsLocallyControlled())
+	{
+		Ammo = FMath::Clamp(Ammo -1, 0, MagCapacity);
+		++Sequence;
+	}
+}
+
+void AWeapon::Auth_Fire()
+{
+	Ammo = FMath::Clamp(Ammo -1, 0, MagCapacity);
+	
+}
+
+void AWeapon::Rep_Fire(int32 Auth_Ammo)
+{
+	if (GetInstigator()->IsLocallyControlled())
+	{
+		Ammo = Auth_Ammo;
+		--Sequence;
+		Ammo -= Sequence;
+	}
+
 }
 
 void AWeapon::BeginPlay()

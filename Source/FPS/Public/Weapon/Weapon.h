@@ -7,7 +7,14 @@
 #include "GameFramework/Actor.h"
 #include "Weapon.generated.h"
 
+enum EPhysicalSurface : int;
 
+UENUM(BlueprintType)
+enum class EFireType : uint8
+{
+	Auto UMETA(DisplayName = "Auto Fire"),
+	SemiAuto UMETA(DisplayName = "Semi Auto Fire")
+};
 
 UCLASS()
 class FPS_API AWeapon : public AActor
@@ -35,7 +42,23 @@ public:
 	float TraceRadius;
 	
 	void LocalFire(const FVector& ImpactPoint, const FVector& ImpactNormal, TEnumAsByte<EPhysicalSurface> ImpactSurfaceType, bool bIsFirstPerson);
+	void Auth_Fire();
+	void Rep_Fire(int32 Auth_Ammo);
 	
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "FPS|FireType")
+	EFireType FireType;
+	
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "FPS|FireType")
+	float FireTime;
+	
+	UPROPERTY(EditAnywhere, Category = "FPS|FireType")
+	int32 MagCapacity;
+	
+	UPROPERTY(EditAnywhere, Category = "FPS|Ammo")
+	int32 Ammo;
+	
+	UPROPERTY(EditAnywhere, Category = "FPS|Ammo")
+	int32 StartingCarriedAmmo;
 
 protected:
 	virtual void BeginPlay() override;
@@ -43,15 +66,18 @@ protected:
 	UFUNCTION(BlueprintImplementableEvent)
 	void FireEffects(const FVector& ImpactPoint, const FVector& ImpactNormal, EPhysicalSurface ImpactSurfaceType, bool bIsFirstPerson);
 
-private:
 	//Weapon Mesh: 1st person view
-	UPROPERTY(VisibleAnywhere)
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "FPS|Weapon")
 	TObjectPtr<USkeletalMeshComponent> Mesh1P;
 	
 	//Weapon Mesh: 3st person view
-	UPROPERTY(VisibleAnywhere)
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "FPS|Weapon")
 	TObjectPtr<USkeletalMeshComponent> Mesh3P;
 	
+private:
+	
 	void SetMeshVisibilities(APawn* OwningPawn) const;
+	
+	int32 Sequence;
 	
 };

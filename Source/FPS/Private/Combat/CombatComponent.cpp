@@ -18,6 +18,10 @@ UCombatComponent::UCombatComponent()
 {
 	PrimaryComponentTick.bCanEverTick = true;
 	TraceLength = 20'000;
+	
+	bAiming = false;
+	bTriggerPressed = false;
+	
 
 }
 
@@ -50,7 +54,19 @@ void UCombatComponent::Initiate_CycleWeapon()
 
 void UCombatComponent::Initiate_FireWeapon_Pressed()
 {
-	Local_FireWeapon();
+	if (!IsValid(CurrentWeapon)) return;
+	
+	bTriggerPressed = true;
+	if (CurrentWeapon->Ammo > 0)
+	{
+		Local_FireWeapon();
+	}
+	else
+	{
+		GEngine->AddOnScreenDebugMessage(-1, 5.f, FColor::Black, TEXT("Not enough ammo"), false);
+		// Make Dry fire chalenge - check the Local_FireWeapon function for info
+	}
+	
 }
 
 void UCombatComponent::Local_FireWeapon()
@@ -72,24 +88,52 @@ void UCombatComponent::Local_FireWeapon()
 		HitResult.PhysMaterial->SurfaceType.GetValue() : SurfaceType1;
 	CurrentWeapon->LocalFire(HitResult.ImpactPoint, HitResult.ImpactNormal, ImpactSurfaceType, true);
 	
+	GetWorld()->GetTimerManager().SetTimer(FireTimer, this, &ThisClass::FireTimerFinished, CurrentWeapon->FireTime);
+	
 	Server_FireWeapon(HitResult);
+}
+
+void UCombatComponent::FireTimerFinished()
+{
+	if (!IsValid(CurrentWeapon)) return;
+	
+	if (bTriggerPressed && CurrentWeapon->FireType == EFireType::Auto && CurrentWeapon->Ammo > 0)
+	{
+		Local_FireWeapon();
+		if (CurrentWeapon->Ammo == 0)
+		{
+			GEngine->AddOnScreenDebugMessage(-1, 5.f, FColor::Blue, TEXT("Not enough ammo"), false);
+		}
+			
+	}
 }
 
 void UCombatComponent::Server_FireWeapon_Implementation(const FHitResult& HitResult)
 {
-	Multicast_FireWeapon(HitResult);
+	if (!IsValid(CurrentWeapon)) return;
+	if (GetNetMode() !=NM_ListenServer || !Cast<APawn>(GetOwner())->IsLocallyControlled())
+	{
+		CurrentWeapon->Auth_Fire();
+	}
+	
+	Multicast_FireWeapon(HitResult, CurrentWeapon->Ammo);
+	
 }
 
-void UCombatComponent::Multicast_FireWeapon_Implementation(const FHitResult& HitResult)
+void UCombatComponent::Multicast_FireWeapon_Implementation(const FHitResult& HitResult, int32 AuthAmmo)
 {
 	APawn* OwningPawn = Cast<APawn>(GetOwner());
 	if (OwningPawn->IsLocallyControlled())
 	{
-		// do locally-controlled stuff.
+		CurrentWeapon->Rep_Fire(AuthAmmo);
 	}
 	else
 	{
-		ensure(IsValid(WeaponData)); 
+		ensure(IsValid(WeaponData));
+		
+		EPhysicalSurface ImpactSurfaceType = HitResult.PhysMaterial.IsValid(false) ? HitResult.PhysMaterial->SurfaceType.GetValue() : SurfaceType1;
+		CurrentWeapon->LocalFire(HitResult.ImpactPoint, HitResult.ImpactNormal, ImpactSurfaceType, false);
+		
 		UAnimMontage* Montage3P = WeaponData->ThirdPersonMontages.FindChecked(CurrentWeapon->WeaponType).FireMontage;
 		USkeletalMeshComponent* Mesh3P = IPlayerInterface::Execute_GetMesh3P(GetOwner());
 		if (IsValid(Montage3P) && IsValid(Mesh3P))
@@ -102,7 +146,7 @@ void UCombatComponent::Multicast_FireWeapon_Implementation(const FHitResult& Hit
 
 void UCombatComponent::Initiate_FireWeapon_Released()
 {
-	
+	bTriggerPressed = false;
 }
 
 void UCombatComponent::Initiate_ReloadWeapon()
@@ -171,6 +215,8 @@ void UCombatComponent::DestroyInventory()
 		}
 	}
 }
+
+
 
 void UCombatComponent::OnRep_CurrentWeapon(AWeapon* LastWeapon)
 {
