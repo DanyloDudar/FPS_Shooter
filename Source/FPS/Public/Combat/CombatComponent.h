@@ -74,6 +74,12 @@ private:
 	UFUNCTION(NetMulticast, Reliable)
 	void Multicast_FireWeapon(const FHitResult& HitResult, int32 AuthAmmo);
 	
+	UFUNCTION(Server, Reliable)
+	void Server_DryFire();
+	
+	UFUNCTION(NetMulticast, Reliable)
+	void Multicast_DryFire();
+	
 	void Local_Aim(bool bPressed);
 	void Local_FireWeapon();
 	

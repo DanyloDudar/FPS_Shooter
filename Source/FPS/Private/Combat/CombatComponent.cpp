@@ -65,6 +65,8 @@ void UCombatComponent::Initiate_FireWeapon_Pressed()
 	{
 		GEngine->AddOnScreenDebugMessage(-1, 5.f, FColor::Black, TEXT("Not enough ammo"), false);
 		// Make Dry fire chalenge - check the Local_FireWeapon function for info
+		CurrentWeapon->DryFire();
+		Server_DryFire();
 	}
 	
 }
@@ -103,6 +105,7 @@ void UCombatComponent::FireTimerFinished()
 		if (CurrentWeapon->Ammo == 0)
 		{
 			GEngine->AddOnScreenDebugMessage(-1, 5.f, FColor::Blue, TEXT("Not enough ammo"), false);
+			CurrentWeapon->DryFire();
 		}
 			
 	}
@@ -174,6 +177,45 @@ void UCombatComponent::Initiate_Aim_Released()
 void UCombatComponent::Server_Aim_Implementation(bool bPressed)
 {
 	Local_Aim(bPressed);
+}
+
+void UCombatComponent::Server_DryFire_Implementation()
+{
+	if (!IsValid(CurrentWeapon) || CurrentWeapon->Ammo > 0) return;
+	Multicast_DryFire();
+}
+
+void UCombatComponent::Multicast_DryFire_Implementation()
+{
+	// const APawn* OwningPawn = Cast<APawn>(GetOwner());
+	// if (!IsValid(OwningPawn) || OwningPawn->IsLocallyControlled()) return;
+	// if (!IsValid(CurrentWeapon) || !IsValid(WeaponData)) return;
+	//
+	// UAnimMontage* Montage3P = WeaponData->ThirdPersonMontages.FindChecked(CurrentWeapon->WeaponType).DryFireMontage;
+	// USkeletalMeshComponent* Mesh3P = IPlayerInterface::Execute_GetMesh3P(GetOwner());
+	//
+	// if (IsValid(Montage3P) && IsValid(Mesh3P))
+	// {
+	// 	Mesh3P->GetAnimInstance()->Montage_Play(Montage3P);
+	// }
+	
+	const APawn* OwningPawn = Cast<APawn>(GetOwner());
+	if (!IsValid(OwningPawn) || OwningPawn->IsLocallyControlled()) return;
+	if (!IsValid(CurrentWeapon) || !IsValid(WeaponData)) return;
+
+	const FMontageData* Montages =
+		WeaponData->ThirdPersonMontages.Find(CurrentWeapon->WeaponType);
+	if (!Montages || !IsValid(Montages->DryFireMontage.Get())) return;
+
+	USkeletalMeshComponent* Mesh3P =
+		IPlayerInterface::Execute_GetMesh3P(GetOwner());
+	if (!IsValid(Mesh3P)) return;
+
+	UAnimInstance* AnimInstance = Mesh3P->GetAnimInstance();
+	if (!IsValid(AnimInstance)) return;
+
+	AnimInstance->Montage_Play(Montages->DryFireMontage.Get());
+	
 }
 
 void UCombatComponent::Local_Aim(bool bPressed)

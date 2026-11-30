@@ -32,6 +32,9 @@ public:
 	
 	void WeaponTrace(FHitResult& OutHit, float TraceLength); 
 	
+	UFUNCTION(BlueprintImplementableEvent)
+	void DryFire();
+	
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "FPS|WeaponType")
 	FGameplayTag WeaponType;
 	

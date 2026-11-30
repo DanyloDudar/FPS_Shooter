@@ -55,6 +55,10 @@ public:
 	
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="FPS|MontageData")
 	TObjectPtr<UAnimMontage> FireMontage = nullptr;
+	
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="FPS|MontageData")
+	TObjectPtr<UAnimMontage> DryFireMontage = nullptr;
+
 };
 
 UCLASS()
