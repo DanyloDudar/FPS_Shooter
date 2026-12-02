@@ -7,6 +7,7 @@
 #include "GameFramework/Actor.h"
 #include "Weapon.generated.h"
 
+class UMaterialInstanceDynamic;
 enum EPhysicalSurface : int;
 
 UENUM(BlueprintType)
@@ -27,6 +28,9 @@ public:
 	
 	USkeletalMeshComponent* GetMesh1P() const;
 	USkeletalMeshComponent* GetMesh3P() const;
+	UMaterialInstanceDynamic* GetReticleDynamicMaterialInstance();
+	UMaterialInstanceDynamic* GetAmmoCounterDynamicMaterialInstance();
+	
 	
 	void AttachToOwningPawn() const;
 	
@@ -82,5 +86,19 @@ private:
 	void SetMeshVisibilities(APawn* OwningPawn) const;
 	
 	int32 Sequence;
+	
+	UPROPERTY(EditDefaultsOnly, Category="FPS|Weapon")
+	TObjectPtr<UMaterialInstance> ReticleMaterial;
+	
+	UPROPERTY(EditDefaultsOnly, Category="FPS|Weapon")
+	TObjectPtr<UMaterialInstance> AmmoCounterMaterial;
+	
+	UPROPERTY()
+	TObjectPtr<UMaterialInstanceDynamic> DynMatInst_Reticle;
+	
+	UPROPERTY()
+	TObjectPtr<UMaterialInstanceDynamic> DynMatInst_AmmoCounter;
+	
+	
 	
 };

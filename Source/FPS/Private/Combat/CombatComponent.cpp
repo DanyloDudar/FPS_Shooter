@@ -106,6 +106,7 @@ void UCombatComponent::FireTimerFinished()
 		{
 			GEngine->AddOnScreenDebugMessage(-1, 5.f, FColor::Blue, TEXT("Not enough ammo"), false);
 			CurrentWeapon->DryFire();
+			//Server_DryFire();
 		}
 			
 	}
@@ -187,34 +188,17 @@ void UCombatComponent::Server_DryFire_Implementation()
 
 void UCombatComponent::Multicast_DryFire_Implementation()
 {
-	// const APawn* OwningPawn = Cast<APawn>(GetOwner());
-	// if (!IsValid(OwningPawn) || OwningPawn->IsLocallyControlled()) return;
-	// if (!IsValid(CurrentWeapon) || !IsValid(WeaponData)) return;
-	//
-	// UAnimMontage* Montage3P = WeaponData->ThirdPersonMontages.FindChecked(CurrentWeapon->WeaponType).DryFireMontage;
-	// USkeletalMeshComponent* Mesh3P = IPlayerInterface::Execute_GetMesh3P(GetOwner());
-	//
-	// if (IsValid(Montage3P) && IsValid(Mesh3P))
-	// {
-	// 	Mesh3P->GetAnimInstance()->Montage_Play(Montage3P);
-	// }
-	
 	const APawn* OwningPawn = Cast<APawn>(GetOwner());
 	if (!IsValid(OwningPawn) || OwningPawn->IsLocallyControlled()) return;
 	if (!IsValid(CurrentWeapon) || !IsValid(WeaponData)) return;
-
-	const FMontageData* Montages =
-		WeaponData->ThirdPersonMontages.Find(CurrentWeapon->WeaponType);
-	if (!Montages || !IsValid(Montages->DryFireMontage.Get())) return;
-
-	USkeletalMeshComponent* Mesh3P =
-		IPlayerInterface::Execute_GetMesh3P(GetOwner());
-	if (!IsValid(Mesh3P)) return;
-
-	UAnimInstance* AnimInstance = Mesh3P->GetAnimInstance();
-	if (!IsValid(AnimInstance)) return;
-
-	AnimInstance->Montage_Play(Montages->DryFireMontage.Get());
+	
+	UAnimMontage* Montage3P = WeaponData->ThirdPersonMontages.FindChecked(CurrentWeapon->WeaponType).DryFireMontage;
+	USkeletalMeshComponent* Mesh3P = IPlayerInterface::Execute_GetMesh3P(GetOwner());
+	
+	if (IsValid(Montage3P) && IsValid(Mesh3P))
+	{
+		Mesh3P->GetAnimInstance()->Montage_Play(Montage3P);
+	}
 	
 }
 
@@ -244,6 +228,7 @@ void UCombatComponent::SpawnInventory()
 	if (Inventory.Num() > 0)
 	{
 		Equip(Inventory[0]);
+		InitializeWeaponWidgets();
 	}
 }
 
@@ -258,12 +243,22 @@ void UCombatComponent::DestroyInventory()
 	}
 }
 
+void UCombatComponent::InitializeWeaponWidgets() const
+{
+	if (IsValid(CurrentWeapon))
+	{
+		OnReticleChanged.Broadcast(CurrentWeapon->GetReticleDynamicMaterialInstance());
+		OnAmmoCounterChanged.Broadcast(CurrentWeapon->GetAmmoCounterDynamicMaterialInstance(), CurrentWeapon->Ammo, CurrentWeapon->MagCapacity);
+	}
+}
 
 
 void UCombatComponent::OnRep_CurrentWeapon(AWeapon* LastWeapon)
 {
 	if (!IsValid(CurrentWeapon)) return;
 	CurrentWeapon->AttachToOwningPawn();
+	IPlayerInterface::Execute_WeaponReplicated(GetOwner());
+	InitializeWeaponWidgets();
 }
 
 AWeapon* UCombatComponent::SpawnWeapon(TSubclassOf<AWeapon> WeaponClass) const
