@@ -3,7 +3,7 @@
 
 #include "Weapon/Weapon.h"
 
-#include "KismetTraceUtils.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "FPS/FPS.h"
 #include "GameFramework/Pawn.h"
 #include "Interfaces/PlayerInterface.h"

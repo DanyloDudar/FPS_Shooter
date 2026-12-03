@@ -88,10 +88,10 @@ private:
 	int32 Sequence;
 	
 	UPROPERTY(EditDefaultsOnly, Category="FPS|Weapon")
-	TObjectPtr<UMaterialInstance> ReticleMaterial;
+	TObjectPtr<UMaterialInterface> ReticleMaterial;
 	
 	UPROPERTY(EditDefaultsOnly, Category="FPS|Weapon")
-	TObjectPtr<UMaterialInstance> AmmoCounterMaterial;
+	TObjectPtr<UMaterialInterface> AmmoCounterMaterial;
 	
 	UPROPERTY()
 	TObjectPtr<UMaterialInstanceDynamic> DynMatInst_Reticle;
