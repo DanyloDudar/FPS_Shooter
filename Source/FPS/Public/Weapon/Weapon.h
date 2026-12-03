@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "GameplayTagContainer.h"
 #include "GameFramework/Actor.h"
+#include "ShooterTypes/ShooterTypes.h"
 #include "Weapon.generated.h"
 
 class UMaterialInstanceDynamic;
@@ -48,6 +49,9 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "FPS|Trace")
 	float TraceRadius;
 	
+	UPROPERTY(EditDefaultsOnly, Category = "FPS|Reticle")
+	FReticleParams ReticleParams;
+	
 	void LocalFire(const FVector& ImpactPoint, const FVector& ImpactNormal, TEnumAsByte<EPhysicalSurface> ImpactSurfaceType, bool bIsFirstPerson);
 	void Auth_Fire();
 	void Rep_Fire(int32 Auth_Ammo);
@@ -58,7 +62,7 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "FPS|FireType")
 	float FireTime;
 	
-	UPROPERTY(EditAnywhere, Category = "FPS|FireType")
+	UPROPERTY(EditAnywhere, Category = "FPS|Ammo")
 	int32 MagCapacity;
 	
 	UPROPERTY(EditAnywhere, Category = "FPS|Ammo")
