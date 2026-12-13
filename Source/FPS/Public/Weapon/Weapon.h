@@ -18,6 +18,17 @@ enum class EFireType : uint8
 	SemiAuto UMETA(DisplayName = "Semi Auto Fire")
 };
 
+UENUM(BlueprintType)
+enum class EWeaponStatus : uint8
+{
+	Idle,
+	Firing,
+	DryFiring,
+	Reloading,
+	Cycling,
+	Unequipped
+};
+
 UCLASS()
 class FPS_API AWeapon : public AActor
 {
@@ -25,7 +36,7 @@ class FPS_API AWeapon : public AActor
 
 public:
 	AWeapon();
-	virtual void OnRep_Instigator() override;
+	
 	
 	USkeletalMeshComponent* GetMesh1P() const;
 	USkeletalMeshComponent* GetMesh3P() const;
@@ -33,8 +44,8 @@ public:
 	UMaterialInstanceDynamic* GetAmmoCounterDynamicMaterialInstance();
 	
 	
-	void AttachToOwningPawn() const;
-	
+	void AttachToOwningPawn(APawn* Pawn) const;
+	void DetachFromOwningPawn() const;
 	void WeaponTrace(FHitResult& OutHit, float TraceLength); 
 	
 	UFUNCTION(BlueprintImplementableEvent)
@@ -51,6 +62,9 @@ public:
 	
 	UPROPERTY(EditDefaultsOnly, Category = "FPS|Reticle")
 	FReticleParams ReticleParams;
+	
+	UPROPERTY(EditDefaultsOnly, Category = "FPS|Icon")
+	TObjectPtr<UMaterialInterface> WeaponIcon;
 	
 	void LocalFire(const FVector& ImpactPoint, const FVector& ImpactNormal, TEnumAsByte<EPhysicalSurface> ImpactSurfaceType, bool bIsFirstPerson);
 	void Auth_Fire();
@@ -70,6 +84,8 @@ public:
 	
 	UPROPERTY(EditAnywhere, Category = "FPS|Ammo")
 	int32 StartingCarriedAmmo;
+	
+	EWeaponStatus WeaponStatus;
 
 protected:
 	virtual void BeginPlay() override;
