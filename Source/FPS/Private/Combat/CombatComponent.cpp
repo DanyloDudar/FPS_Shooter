@@ -146,6 +146,46 @@ void UCombatComponent::Notify_CycleWeapon()
 	}
 }
 
+void UCombatComponent::Notify_ReloadWeapon()
+{
+	if (!IsValid(CurrentWeapon)) return;
+	if (GetNetMode() == NM_DedicatedServer || GetNetMode() == NM_DedicatedServer || GetNetMode() == NM_Standalone)
+	{
+		const int32 EmptySpace = CurrentWeapon->MagCapacity - CurrentWeapon->Ammo;
+		const int32 AmountToRefill = FMath::Min(EmptySpace, CurrentReserveAmmo);
+		CurrentWeapon->Ammo += AmountToRefill;
+		ReserveAmmo[CurrentWeapon->WeaponType] = ReserveAmmo[CurrentWeapon->WeaponType] - AmountToRefill;
+		CurrentReserveAmmo = ReserveAmmo[CurrentWeapon->WeaponType];
+		Client_ReloadWeapon(CurrentWeapon->Ammo, CurrentReserveAmmo);
+	}
+	CurrentWeapon->WeaponStatus = EWeaponStatus::Idle;
+	if (bTriggerPressed && CurrentWeapon->Ammo > 0)
+	{
+		Local_FireWeapon();
+	}
+}
+
+void UCombatComponent::BroadcastOnAmmoChanged()
+{
+	OnAmmoCounterChanged.Broadcast(CurrentWeapon->GetAmmoCounterDynamicMaterialInstance(), CurrentWeapon->Ammo, CurrentWeapon->MagCapacity);
+	OnCurrentReserveAmmoChanged.Broadcast(CurrentReserveAmmo, CurrentWeapon->Ammo, CurrentWeapon->WeaponIcon);
+}
+
+void UCombatComponent::Client_ReloadWeapon_Implementation(int32 NewWeaponAmmo, int32 NewCarriedAmmo)
+{
+	APawn* OwningPawn = Cast<APawn>(GetOwner());
+	if (!IsValid(CurrentWeapon) || !IsValid(OwningPawn)) return;
+	
+	if (OwningPawn->IsLocallyControlled())
+	{
+		CurrentWeapon->Ammo = NewWeaponAmmo;
+		CurrentReserveAmmo = NewCarriedAmmo;
+		
+		BroadcastOnAmmoChanged();
+	}
+		
+}
+
 void UCombatComponent::BlendOut_CycleWeapon(UAnimMontage* Montage, bool bInterrupted)
 {
 	
@@ -158,8 +198,7 @@ void UCombatComponent::BlendOut_CycleWeapon(UAnimMontage* Montage, bool bInterru
 	CurrentWeapon->WeaponStatus = EWeaponStatus::Idle;
 	
 	OnReticleChanged.Broadcast(CurrentWeapon->GetReticleDynamicMaterialInstance(),CurrentWeapon->ReticleParams, bHitPlayer);
-	OnAmmoCounterChanged.Broadcast(CurrentWeapon->GetAmmoCounterDynamicMaterialInstance(), CurrentWeapon->Ammo, CurrentWeapon->MagCapacity);
-	OnCurrentReserveAmmoChanged.Broadcast(CurrentReserveAmmo, CurrentWeapon->Ammo, CurrentWeapon->WeaponIcon);
+	BroadcastOnAmmoChanged();
 	
 	if (bTriggerPressed && CurrentWeapon->FireType == EFireType::Auto && CurrentWeapon->Ammo > 0)
 	{
@@ -261,13 +300,16 @@ void UCombatComponent::FireTimerFinished()
 
 void UCombatComponent::Server_FireWeapon_Implementation(const FHitResult& HitResult)
 {
-	if (!IsValid(CurrentWeapon)) return;
-	if (CurrentWeapon->Ammo <= 0) return;
-	if (GetNetMode() !=NM_ListenServer || !Cast<APawn>(GetOwner())->IsLocallyControlled())
+	const APawn* OwningPawn = Cast<APawn>(GetOwner());
+	if (!IsValid(CurrentWeapon) || !IsValid(OwningPawn)) return;
+
+	if (!OwningPawn->IsLocallyControlled())
 	{
+		if (CurrentWeapon->Ammo <= 0) return;
+
 		CurrentWeapon->Auth_Fire();
 	}
-	
+
 	Multicast_FireWeapon(HitResult, CurrentWeapon->Ammo);
 	
 }
@@ -306,18 +348,10 @@ void UCombatComponent::Initiate_ReloadWeapon()
 	
 	if (!IsValid(CurrentWeapon)) return;
 	if (CurrentWeapon->WeaponStatus == EWeaponStatus::Cycling || CurrentWeapon->WeaponStatus ==  EWeaponStatus::Reloading) return;
-	if (CurrentWeapon->Ammo == CurrentWeapon->MagCapacity)
-	{
-		GEngine->AddOnScreenDebugMessage(
-		-1, 
-		5.f, 
-		FColor::Cyan, 
-		TEXT("Mag is full"), 
-		false);
-		return;
-	}
+	if (CurrentWeapon->Ammo == CurrentWeapon->MagCapacity) return;
 	if (CurrentReserveAmmo == 0) return;
 	Local_ReloadWeapon();
+	Server_ReloadWeapon();
 }
 
 void UCombatComponent::Local_ReloadWeapon()
@@ -334,6 +368,7 @@ void UCombatComponent::Local_ReloadWeapon()
 		Mesh->GetAnimInstance()->Montage_Play(ReloadMontage);
 	}
 	
+	
 	UAnimMontage* WeaponReloadMontage = WeaponData->WeaponMontages.FindChecked(CurrentWeapon->WeaponType).ReloadMontage;
 	USkeletalMeshComponent* WeaponMesh = bIsLocal ? CurrentWeapon->GetMesh1P() : CurrentWeapon->GetMesh3P();
 	if (IsValid(WeaponReloadMontage) && IsValid(WeaponMesh))
@@ -345,12 +380,13 @@ void UCombatComponent::Local_ReloadWeapon()
 }
 
 
+
 void UCombatComponent::Server_ReloadWeapon_Implementation()
 {
-	Multicast_ReloadWeapon(CurrentWeapon->Ammo, CurrentReserveAmmo);
+	Multicast_ReloadWeapon();
 }
 
-void UCombatComponent::Multicast_ReloadWeapon_Implementation(int32 NewWeaponAmmo, int32 NewCarriedAmmo)
+void UCombatComponent::Multicast_ReloadWeapon_Implementation()
 {
 	Local_ReloadWeapon();
 }

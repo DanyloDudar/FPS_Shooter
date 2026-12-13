@@ -29,7 +29,8 @@ public:
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType,
 	                           FActorComponentTickFunction* ThisTickFunction) override;
 	virtual void GetLifetimeReplicatedProps(TArray<class FLifetimeProperty>& OutLifetimeProps) const override;
-	
+	void BroadcastOnAmmoChanged();
+
 	UFUNCTION(BlueprintPure, Category="FPS|Combat")
 	static UCombatComponent* FindCombatComponent(const AActor* Actor) {return  (IsValid(Actor) ? Actor->FindComponentByClass<UCombatComponent>() : nullptr);	}
 	
@@ -42,6 +43,7 @@ public:
 	void Initiate_Aim_Released();
 	
 	void Notify_CycleWeapon();
+	void Notify_ReloadWeapon();
 	
 	//**DELEGATES
 	UPROPERTY(BlueprintAssignable)
@@ -157,8 +159,11 @@ private:
 	UFUNCTION(Server, Reliable)
 	void Server_ReloadWeapon();
 	
+	UFUNCTION(Client, Reliable)
+	void Client_ReloadWeapon(int32 NewWeaponAmmo, int32 NewCarriedAmmo);
+	
 	UFUNCTION(NetMulticast, Reliable)
-	void Multicast_ReloadWeapon(int32 NewWeaponAmmo, int32 NewCarriedAmmo);
+	void Multicast_ReloadWeapon();
 
 	
 	

@@ -252,6 +252,11 @@ void AShooterCharacter::Notify_CycleWeapon_Implementation()
 	CombatComponent->Notify_CycleWeapon();
 }
 
+void AShooterCharacter::Notify_ReloadWeapon_Implementation()
+{
+	CombatComponent->Notify_ReloadWeapon();
+}
+
 void AShooterCharacter::Input_CycleWeapon()
 {
 	CombatComponent->Initiate_CycleWeapon();
