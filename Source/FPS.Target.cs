@@ -1,4 +1,4 @@
-// Copyrigt DudarDanylo
+// Copyright Dudar Danylo
 
 using UnrealBuildTool;
 using System.Collections.Generic;

@@ -3,11 +3,13 @@
 
 #include "Weapon/Weapon.h"
 
-#include "Materials/MaterialInstanceDynamic.h"
+#include "KismetTraceUtils.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "FPS/FPS.h"
 #include "GameFramework/Pawn.h"
 #include "Interfaces/PlayerInterface.h"
 #include "Kismet/KismetMathLibrary.h"
+#include "Materials/MaterialInstanceDynamic.h"
 
 
 AWeapon::AWeapon()
@@ -29,19 +31,17 @@ AWeapon::AWeapon()
 	Mesh3P->CastShadow = true;
 	Mesh3P->SetupAttachment(Mesh1P);
 	Mesh3P->SetHiddenInGame(true);
-	
-	AimFieldOfView = 65.f;
+
+	AimFieldOfView = 65.0f;
 	TraceRadius = 5.f;
-	FireTime = 0.5f;
+	FireTime = 0.1f;
 	MagCapacity = 10;
 	Ammo = 5;
 	StartingCarriedAmmo = 10;
 	Sequence = 0;
-	
 	WeaponStatus = EWeaponStatus::Idle;
+	Damage = 15.f;
 }
-
-
 
 USkeletalMeshComponent* AWeapon::GetMesh1P() const
 {
@@ -83,10 +83,9 @@ void AWeapon::AttachToOwningPawn(APawn* Pawn) const
 	
 	Mesh1P->AttachToComponent(PawnMesh1P, FAttachmentTransformRules::KeepRelativeTransform, AttachPoint);
 	Mesh3P->AttachToComponent(PawnMesh3P, FAttachmentTransformRules::KeepRelativeTransform, AttachPoint);
-
 }
 
-void AWeapon::DetachFromOwningPawn() const
+void AWeapon::DetachFromOwningPawn()
 {
 	Mesh1P->DetachFromComponent(FDetachmentTransformRules::KeepRelativeTransform);
 	Mesh1P->SetHiddenInGame(true);
@@ -114,15 +113,17 @@ void AWeapon::WeaponTrace(FHitResult& OutHit, float TraceLength)
 		FVector EyesWorldLocation;
 		FRotator EyesWorldRotation;
 		PC->GetActorEyesViewPoint(EyesWorldLocation, EyesWorldRotation);
-		
 		const FVector EyesWorldDirection = UKismetMathLibrary::GetForwardVector(EyesWorldRotation);
 		
 		const FVector Start = EyesWorldLocation;
 		const FVector End = Start + EyesWorldDirection * TraceLength;
 		
 		const bool bHit = GetWorld()->SweepSingleByChannel(
-			OutHit, Start, End, 
-			FQuat::Identity, FPSTraceChannels::ECC_Weapon,
+			OutHit, 
+			Start, 
+			End, 
+			FQuat::Identity, 
+			FPSTraceChannels::ECC_Weapon, 
 			FCollisionShape::MakeSphere(TraceRadius),
 			QueryParams,
 			ResponseParams);
@@ -131,42 +132,40 @@ void AWeapon::WeaponTrace(FHitResult& OutHit, float TraceLength)
 		{
 			OutHit.ImpactPoint = End;
 		}
-		
 	}
 }
 
-void AWeapon::LocalFire(const FVector& ImpactPoint, const FVector& ImpactNormal,
+void AWeapon::Local_Fire(const FVector& ImpactPoint, const FVector& ImpactNormal,
 	TEnumAsByte<EPhysicalSurface> ImpactSurfaceType, bool bIsFirstPerson)
 {
 	FireEffects(ImpactPoint, ImpactNormal, ImpactSurfaceType, bIsFirstPerson);
 	
 	if (GetInstigator()->IsLocallyControlled())
 	{
-		Ammo = FMath::Clamp(Ammo -1, 0, MagCapacity);
+		Ammo = FMath::Clamp(Ammo - 1, 0, MagCapacity);
 		++Sequence;
 	}
 }
 
 void AWeapon::Auth_Fire()
 {
-	Ammo = FMath::Clamp(Ammo -1, 0, MagCapacity);
-	
+	Ammo = FMath::Clamp(Ammo - 1, 0, MagCapacity);
 }
 
-void AWeapon::Rep_Fire(int32 Auth_Ammo)
+void AWeapon::Rep_Fire(int32 AuthAmmo)
 {
 	if (GetInstigator()->IsLocallyControlled())
 	{
-		Ammo = Auth_Ammo;
+		Ammo = AuthAmmo;
 		--Sequence;
 		Ammo -= Sequence;
 	}
-
 }
 
 void AWeapon::BeginPlay()
 {
 	Super::BeginPlay();
+	
 }
 
 void AWeapon::SetMeshVisibilities(APawn* OwningPawn) const
@@ -182,6 +181,5 @@ void AWeapon::SetMeshVisibilities(APawn* OwningPawn) const
 		Mesh3P->SetHiddenInGame(false);
 	}
 }
-
 
 

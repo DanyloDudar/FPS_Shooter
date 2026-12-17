@@ -3,31 +3,31 @@
 
 #include "Combat/CombatComponent.h"
 
-#include "GameFramework/Pawn.h"
-#include "Net/UnrealNetwork.h"
-#include "Animation/AnimMontage.h"
+#include "TimerManager.h"
 #include "Animation/AnimInstance.h"
-#include "Data/WeaponData.h"
-#include "Interfaces/PlayerInterface.h"
+#include "Animation/AnimMontage.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Data/WeaponData.h"
+#include "Engine/Engine.h"
 #include "FPS/FPS.h"
+#include "GameFramework/Pawn.h"
+#include "Interfaces/PlayerInterface.h"
 #include "Kismet/KismetMathLibrary.h"
+#include "Net/UnrealNetwork.h"
+#include "PhysicalMaterials/PhysicalMaterial.h"
 #include "Weapon/Weapon.h"
-
 
 
 UCombatComponent::UCombatComponent()
 {
 	PrimaryComponentTick.bCanEverTick = true;
+
 	TraceLength = 20'000;
-	
 	bAiming = false;
 	bTriggerPressed = false;
-	
 	Local_WeaponIndex = 0;
-	
-
 }
+
 
 
 void UCombatComponent::TickComponent(float DeltaTime, ELevelTick TickType,
@@ -44,13 +44,12 @@ void UCombatComponent::TickComponent(float DeltaTime, ELevelTick TickType,
 	FVector EyesWorldLocation;
 	FRotator EyesWorldRotation;
 	PC->GetActorEyesViewPoint(EyesWorldLocation, EyesWorldRotation);
-	
 	const FVector EyesWorldDirection = UKismetMathLibrary::GetForwardVector(EyesWorldRotation);
 	
 	const FVector Start = EyesWorldLocation;
 	const FVector End = Start + EyesWorldDirection * TraceLength;
 	
-	FHitResult HitResult;
+	FHitResult Hit;
 	FCollisionQueryParams QueryParams;
 	QueryParams.AddIgnoredActor(GetOwner());
 	
@@ -58,10 +57,10 @@ void UCombatComponent::TickComponent(float DeltaTime, ELevelTick TickType,
 	ResponseParams.CollisionResponse.SetAllChannels(ECR_Ignore);
 	ResponseParams.CollisionResponse.SetResponse(ECC_Pawn, ECR_Block);
 	ResponseParams.CollisionResponse.SetResponse(ECC_PhysicsBody, ECR_Block);
-	GetWorld()->LineTraceSingleByChannel(HitResult, Start, End, FPSTraceChannels::ECC_Weapon, QueryParams, ResponseParams);
 	
-	bHitPlayer = IsValid(HitResult.GetActor()) && HitResult.GetActor()->Implements<UPlayerInterface>();
+	GetWorld()->LineTraceSingleByChannel(Hit, Start, End, FPSTraceChannels::ECC_Weapon, QueryParams, ResponseParams);
 	
+	bHitPlayer = IsValid(Hit.GetActor()) && Hit.GetActor()->Implements<UPlayerInterface>();
 	
 	if (bHitPlayer != bHitPlayerLastFrame)
 	{
@@ -69,7 +68,6 @@ void UCombatComponent::TickComponent(float DeltaTime, ELevelTick TickType,
 	}
 	
 	bHitPlayerLastFrame = bHitPlayer;
-
 }
 
 void UCombatComponent::GetLifetimeReplicatedProps(TArray<class FLifetimeProperty>& OutLifetimeProps) const
@@ -89,7 +87,6 @@ void UCombatComponent::Initiate_CycleWeapon()
 	
 	AdvanceWeaponIndex();
 	Local_CycleWeapon(Local_WeaponIndex);
-	//Notify_CycleWeapon();
 }
 
 void UCombatComponent::Local_CycleWeapon(int32 WeaponIndex)
@@ -114,8 +111,6 @@ void UCombatComponent::Local_CycleWeapon(int32 WeaponIndex)
 		Mesh->GetAnimInstance()->OnMontageBlendingOut.AddDynamic(this, &ThisClass::BlendOut_CycleWeapon);
 	}
 }
-
-
 
 void UCombatComponent::Server_CycleWeapon_Implementation(int32 WeaponIndex)
 {
@@ -149,7 +144,7 @@ void UCombatComponent::Notify_CycleWeapon()
 void UCombatComponent::Notify_ReloadWeapon()
 {
 	if (!IsValid(CurrentWeapon)) return;
-	if (GetNetMode() == NM_DedicatedServer || GetNetMode() == NM_DedicatedServer || GetNetMode() == NM_Standalone)
+	if (GetNetMode() == NM_ListenServer || GetNetMode() == NM_DedicatedServer || GetNetMode() == NM_Standalone)
 	{
 		const int32 EmptySpace = CurrentWeapon->MagCapacity - CurrentWeapon->Ammo;
 		const int32 AmountToRefill = FMath::Min(EmptySpace, CurrentReserveAmmo);
@@ -165,10 +160,29 @@ void UCombatComponent::Notify_ReloadWeapon()
 	}
 }
 
-void UCombatComponent::BroadcastOnAmmoChanged()
+void UCombatComponent::AddAmmo(const FGameplayTag& WeaponType, int32 AmmoAmount)
 {
-	OnAmmoCounterChanged.Broadcast(CurrentWeapon->GetAmmoCounterDynamicMaterialInstance(), CurrentWeapon->Ammo, CurrentWeapon->MagCapacity);
-	OnCurrentReserveAmmoChanged.Broadcast(CurrentReserveAmmo, CurrentWeapon->Ammo, CurrentWeapon->WeaponIcon);
+	if (GetOwner()->HasAuthority() && !IsValid(CurrentWeapon)) return;
+	
+	if (!ReserveAmmo.Contains(WeaponType))
+	{
+		ReserveAmmo.Add(WeaponType, AmmoAmount);
+	}
+	
+	const int32 NewAmmo = ReserveAmmo.FindChecked(WeaponType) + AmmoAmount;
+	ReserveAmmo[WeaponType] = NewAmmo;
+	
+	if (CurrentWeapon->WeaponType.MatchesTagExact(WeaponType))
+	{
+		CurrentReserveAmmo = NewAmmo;
+		if (CurrentWeapon->Ammo == 0 && NewAmmo > 0)
+		{
+			Server_ReloadWeapon();
+		}
+		
+		OnAmmoCounterChanged.Broadcast(CurrentWeapon->GetAmmoCounterDynamicMaterialInstance(), CurrentWeapon->Ammo, CurrentWeapon->MagCapacity);
+		OnCurrentReserveAmmoChanged.Broadcast(CurrentReserveAmmo, CurrentWeapon->Ammo, CurrentWeapon->WeaponIcon);
+	}
 }
 
 void UCombatComponent::Client_ReloadWeapon_Implementation(int32 NewWeaponAmmo, int32 NewCarriedAmmo)
@@ -181,14 +195,13 @@ void UCombatComponent::Client_ReloadWeapon_Implementation(int32 NewWeaponAmmo, i
 		CurrentWeapon->Ammo = NewWeaponAmmo;
 		CurrentReserveAmmo = NewCarriedAmmo;
 		
-		BroadcastOnAmmoChanged();
+		OnAmmoCounterChanged.Broadcast(CurrentWeapon->GetAmmoCounterDynamicMaterialInstance(), CurrentWeapon->Ammo, CurrentWeapon->MagCapacity);
+		OnCurrentReserveAmmoChanged.Broadcast(CurrentReserveAmmo, CurrentWeapon->Ammo, CurrentWeapon->WeaponIcon);
 	}
-		
 }
 
 void UCombatComponent::BlendOut_CycleWeapon(UAnimMontage* Montage, bool bInterrupted)
 {
-	
 	UAnimInstance* AnimInstance = IPlayerInterface::Execute_GetMesh1P(GetOwner())->GetAnimInstance();
 	if (IsValid(AnimInstance) && AnimInstance->OnMontageBlendingOut.IsAlreadyBound(this, &ThisClass::BlendOut_CycleWeapon))
 	{
@@ -197,14 +210,14 @@ void UCombatComponent::BlendOut_CycleWeapon(UAnimMontage* Montage, bool bInterru
 	
 	CurrentWeapon->WeaponStatus = EWeaponStatus::Idle;
 	
-	OnReticleChanged.Broadcast(CurrentWeapon->GetReticleDynamicMaterialInstance(),CurrentWeapon->ReticleParams, bHitPlayer);
-	BroadcastOnAmmoChanged();
+	OnReticleChanged.Broadcast(CurrentWeapon->GetReticleDynamicMaterialInstance(), CurrentWeapon->ReticleParams, bHitPlayer);
+	OnAmmoCounterChanged.Broadcast(CurrentWeapon->GetAmmoCounterDynamicMaterialInstance(), CurrentWeapon->Ammo, CurrentWeapon->MagCapacity);
+	OnCurrentReserveAmmoChanged.Broadcast(CurrentReserveAmmo, CurrentWeapon->Ammo, CurrentWeapon->WeaponIcon);
 	
 	if (bTriggerPressed && CurrentWeapon->FireType == EFireType::Auto && CurrentWeapon->Ammo > 0)
 	{
 		Local_FireWeapon();
 	}
-	
 }
 
 void UCombatComponent::Initiate_FireWeapon_Pressed()
@@ -219,13 +232,18 @@ void UCombatComponent::Initiate_FireWeapon_Pressed()
 	}
 	else if (CurrentWeapon->WeaponStatus == EWeaponStatus::Idle && CurrentWeapon->Ammo == 0)
 	{
+		if (CurrentReserveAmmo > 0)
+		{
+			Initiate_ReloadWeapon();
+			return;
+		}
+
 		CurrentWeapon->WeaponStatus = EWeaponStatus::DryFiring;
 		GEngine->AddOnScreenDebugMessage(-1, 5.f, FColor::Black, TEXT("Not enough ammo: Init_fire_not_auto"), false);
 		// Made Dry fire challenge
 		CurrentWeapon->DryFire();
 		Server_DryFire();
 	}
-	
 }
 
 void UCombatComponent::Local_FireWeapon()
@@ -242,27 +260,16 @@ void UCombatComponent::Local_FireWeapon()
 		Mesh1P->GetAnimInstance()->Montage_Play(Montage1P);
 	}
 	
-	FHitResult HitResult;
-	CurrentWeapon->WeaponTrace(HitResult, TraceLength);
+	FHitResult Hit;
+	CurrentWeapon->WeaponTrace(Hit, TraceLength);
 	
-	EPhysicalSurface ImpactSurfaceType = 
-		HitResult.PhysMaterial.IsValid(false) ?  
-		HitResult.PhysMaterial->SurfaceType.GetValue() : SurfaceType1;
-	CurrentWeapon->LocalFire(HitResult.ImpactPoint, HitResult.ImpactNormal, ImpactSurfaceType, true);
+	EPhysicalSurface ImpactSurfaceType = Hit.PhysMaterial.IsValid(false) ? Hit.PhysMaterial->SurfaceType.GetValue() : SurfaceType1;
+	CurrentWeapon->Local_Fire(Hit.ImpactPoint, Hit.ImpactNormal, ImpactSurfaceType, true);
 	
 	OnRoundFired.Broadcast(CurrentWeapon->Ammo, CurrentWeapon->MagCapacity, CurrentReserveAmmo);
 	
 	GetWorld()->GetTimerManager().SetTimer(FireTimer, this, &ThisClass::FireTimerFinished, CurrentWeapon->FireTime);
-	
-	Server_FireWeapon(HitResult);
-}
-
-void UCombatComponent::OnRep_CurrentReserveAmmo()
-{
-	if (IsValid(CurrentWeapon))
-	{
-		OnCurrentReserveAmmoChanged.Broadcast(CurrentReserveAmmo, CurrentWeapon->Ammo, CurrentWeapon->WeaponIcon);
-	}
+	Server_FireWeapon(Hit);
 }
 
 int32 UCombatComponent::AdvanceWeaponIndex()
@@ -274,11 +281,17 @@ int32 UCombatComponent::AdvanceWeaponIndex()
 	return Local_WeaponIndex;
 }
 
-
-
 void UCombatComponent::FireTimerFinished()
 {
-	if (!IsValid(CurrentWeapon)) return;
+	APawn* OwningPawn = Cast<APawn>(GetOwner());
+	if (!IsValid(CurrentWeapon) || !IsValid(OwningPawn)) return;
+	
+	if (CurrentWeapon->Ammo == 0 && CurrentReserveAmmo > 0 && OwningPawn->IsLocallyControlled())
+	{
+		Local_ReloadWeapon();
+		Server_ReloadWeapon();
+		return;
+	}
 	
 	if (CurrentWeapon->WeaponStatus == EWeaponStatus::Firing)
 	{
@@ -288,13 +301,12 @@ void UCombatComponent::FireTimerFinished()
 	if (bTriggerPressed && CurrentWeapon->FireType == EFireType::Auto && CurrentWeapon->Ammo > 0)
 	{
 		Local_FireWeapon();
-		if (CurrentWeapon->Ammo == 0)
+		if (CurrentWeapon->Ammo == 0 && CurrentReserveAmmo == 0)
 		{
 			GEngine->AddOnScreenDebugMessage(-1, 5.f, FColor::Blue, TEXT("Not enough ammo: FireTimerFinished Auto"), false);
 			CurrentWeapon->DryFire();
 			//Server_DryFire();
 		}
-			
 	}
 }
 
@@ -310,11 +322,22 @@ void UCombatComponent::Server_FireWeapon_Implementation(const FHitResult& HitRes
 		CurrentWeapon->Auth_Fire();
 	}
 
+	const bool bHit = IsValid(HitResult.GetActor()) && HitResult.GetActor()->Implements<UPlayerInterface>();
+	const bool bHeadShot = HitResult.BoneName == "head";
+	bool bLethal = false;
+	
+	if (bHit)
+	{
+		bLethal = IPlayerInterface::Execute_DoDamage(HitResult.GetActor(), CurrentWeapon->Damage, GetOwner());
+	}
+	
+	OnRoundReported.Broadcast(GetOwner(), HitResult.GetActor(), bHit, bHeadShot, bLethal);
+
 	Multicast_FireWeapon(HitResult, CurrentWeapon->Ammo);
 	
 }
 
-void UCombatComponent::Multicast_FireWeapon_Implementation(const FHitResult& HitResult, int32 AuthAmmo)
+void UCombatComponent::Multicast_FireWeapon_Implementation(const FHitResult& Hit, int32 AuthAmmo)
 {
 	APawn* OwningPawn = Cast<APawn>(GetOwner());
 	if (OwningPawn->IsLocallyControlled())
@@ -325,9 +348,9 @@ void UCombatComponent::Multicast_FireWeapon_Implementation(const FHitResult& Hit
 	{
 		ensure(IsValid(WeaponData));
 		
-		EPhysicalSurface ImpactSurfaceType = HitResult.PhysMaterial.IsValid(false) ? HitResult.PhysMaterial->SurfaceType.GetValue() : SurfaceType1;
-		CurrentWeapon->LocalFire(HitResult.ImpactPoint, HitResult.ImpactNormal, ImpactSurfaceType, false);
-		
+		EPhysicalSurface ImpactSurfaceType = Hit.PhysMaterial.IsValid(false) ? Hit.PhysMaterial->SurfaceType.GetValue() : SurfaceType1;
+		CurrentWeapon->Local_Fire(Hit.ImpactPoint, Hit.ImpactNormal, ImpactSurfaceType, false);
+	
 		UAnimMontage* Montage3P = WeaponData->ThirdPersonMontages.FindChecked(CurrentWeapon->WeaponType).FireMontage;
 		USkeletalMeshComponent* Mesh3P = IPlayerInterface::Execute_GetMesh3P(GetOwner());
 		if (IsValid(Montage3P) && IsValid(Mesh3P))
@@ -335,7 +358,6 @@ void UCombatComponent::Multicast_FireWeapon_Implementation(const FHitResult& Hit
 			Mesh3P->GetAnimInstance()->Montage_Play(Montage3P);
 		}
 	}
-	
 }
 
 void UCombatComponent::Initiate_FireWeapon_Released()
@@ -345,11 +367,11 @@ void UCombatComponent::Initiate_FireWeapon_Released()
 
 void UCombatComponent::Initiate_ReloadWeapon()
 {
-	
 	if (!IsValid(CurrentWeapon)) return;
-	if (CurrentWeapon->WeaponStatus == EWeaponStatus::Cycling || CurrentWeapon->WeaponStatus ==  EWeaponStatus::Reloading) return;
+	if (CurrentWeapon->WeaponStatus == EWeaponStatus::Cycling || CurrentWeapon->WeaponStatus == EWeaponStatus::Reloading) return;
 	if (CurrentWeapon->Ammo == CurrentWeapon->MagCapacity) return;
 	if (CurrentReserveAmmo == 0) return;
+	
 	Local_ReloadWeapon();
 	Server_ReloadWeapon();
 }
@@ -368,7 +390,6 @@ void UCombatComponent::Local_ReloadWeapon()
 		Mesh->GetAnimInstance()->Montage_Play(ReloadMontage);
 	}
 	
-	
 	UAnimMontage* WeaponReloadMontage = WeaponData->WeaponMontages.FindChecked(CurrentWeapon->WeaponType).ReloadMontage;
 	USkeletalMeshComponent* WeaponMesh = bIsLocal ? CurrentWeapon->GetMesh1P() : CurrentWeapon->GetMesh3P();
 	if (IsValid(WeaponReloadMontage) && IsValid(WeaponMesh))
@@ -376,10 +397,7 @@ void UCombatComponent::Local_ReloadWeapon()
 		WeaponMesh->GetAnimInstance()->Montage_Play(WeaponReloadMontage);
 	}
 	CurrentWeapon->WeaponStatus = EWeaponStatus::Reloading;
-
 }
-
-
 
 void UCombatComponent::Server_ReloadWeapon_Implementation()
 {
@@ -403,8 +421,6 @@ void UCombatComponent::Initiate_Aim_Released()
 	Server_Aim(false);
 }
 
-
-
 void UCombatComponent::Server_Aim_Implementation(bool bPressed)
 {
 	Local_Aim(bPressed);
@@ -412,7 +428,7 @@ void UCombatComponent::Server_Aim_Implementation(bool bPressed)
 
 void UCombatComponent::Server_DryFire_Implementation()
 {
-	if (!IsValid(CurrentWeapon) || CurrentWeapon->Ammo > 0) return;
+	if (!IsValid(CurrentWeapon) || CurrentWeapon->Ammo > 0 || CurrentReserveAmmo > 0) return;
 	Multicast_DryFire();
 }
 
@@ -432,12 +448,19 @@ void UCombatComponent::Multicast_DryFire_Implementation()
 	
 }
 
+void UCombatComponent::OnRep_CurrentReserveAmmo()
+{
+	if (IsValid(CurrentWeapon))
+	{
+		OnCurrentReserveAmmoChanged.Broadcast(CurrentReserveAmmo, CurrentWeapon->Ammo, CurrentWeapon->WeaponIcon);
+	}
+}
+
 void UCombatComponent::Local_Aim(bool bPressed)
 {
 	bAiming = bPressed;
 	OnAimingStatusChanged.Broadcast(bAiming);
 }
-
 
 
 void UCombatComponent::Equip(AWeapon* Weapon)
@@ -473,7 +496,7 @@ void UCombatComponent::SetCurrentWeapon(AWeapon* NewWeapon, AWeapon* LastWeapon)
 	
 	if (IsValid(LastWeapon))
 	{
-		LocalLastWeapon = LastWeapon;	
+		LocalLastWeapon = LastWeapon;
 	}
 	else if (NewWeapon != CurrentWeapon)
 	{
@@ -488,15 +511,23 @@ void UCombatComponent::SetCurrentWeapon(AWeapon* NewWeapon, AWeapon* LastWeapon)
 	
 	CurrentWeapon = NewWeapon;
 	APawn* OwningPawn = Cast<APawn>(GetOwner());
-	if (IsValid(OwningPawn) && OwningPawn->HasAuthority() && IsValid(CurrentWeapon))
+	if (!IsValid(OwningPawn)) return;
+	
+	if (OwningPawn->HasAuthority() && IsValid(CurrentWeapon))
 	{
 		CurrentReserveAmmo = ReserveAmmo.FindChecked(CurrentWeapon->WeaponType);
 	}
-	
+	if (!IsValid(CurrentWeapon)) return;
 	CurrentWeapon->AttachToOwningPawn(OwningPawn);
+	
+	if (CurrentWeapon->Ammo == 0 && CurrentReserveAmmo > 0 && OwningPawn->IsLocallyControlled())
+	{
+		Local_ReloadWeapon();
+		Server_ReloadWeapon();
+	}
 }
 
-void UCombatComponent::SpawnInventory() // done on the server
+void UCombatComponent::SpawnInventory()
 {
 	if (GetOwner()->GetLocalRole() < ROLE_Authority) return;
 	
@@ -534,9 +565,6 @@ void UCombatComponent::InitializeWeaponWidgets() const
 	}
 }
 
-
-
-
 void UCombatComponent::OnRep_CurrentWeapon(AWeapon* LastWeapon)
 {
 	SetCurrentWeapon(CurrentWeapon, LastWeapon);
@@ -544,8 +572,6 @@ void UCombatComponent::OnRep_CurrentWeapon(AWeapon* LastWeapon)
 	IPlayerInterface::Execute_WeaponReplicated(GetOwner());
 	InitializeWeaponWidgets();
 }
-
-
 
 AWeapon* UCombatComponent::SpawnWeapon(TSubclassOf<AWeapon> WeaponClass) const
 {
@@ -557,9 +583,8 @@ AWeapon* UCombatComponent::SpawnWeapon(TSubclassOf<AWeapon> WeaponClass) const
 	SpawnInfo.Instigator = Cast<APawn>(OwningActor);
 	SpawnInfo.Owner = OwningActor;
 	SpawnInfo.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	
 	return GetWorld()->SpawnActor<AWeapon>(WeaponClass, SpawnInfo);
 }
-
-
 
 

@@ -1,4 +1,6 @@
-﻿#pragma once
+// Copyright Dudar Danylo
+
+#pragma once
 
 #include "CoreMinimal.h"
 #include "NativeGameplayTags.h"

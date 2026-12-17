@@ -4,7 +4,6 @@
 
 #include "CoreMinimal.h"
 #include "Blueprint/UserWidget.h"
-#include "Weapon/Weapon.h"
 #include "ShooterTypes/ShooterTypes.h"
 #include "ShooterReticle.generated.h"
 
@@ -15,9 +14,7 @@ UCLASS()
 class FPS_API UShooterReticle : public UUserWidget
 {
 	GENERATED_BODY()
-	
 public:
-	
 	virtual void NativeOnInitialized() override;
 	virtual void NativeTick(const FGeometry& MyGeometry, float InDeltaTime) override;
 	
@@ -30,11 +27,10 @@ public:
 private:
 	
 	TWeakObjectPtr<UMaterialInstanceDynamic> CurrentReticle_DynMatInst;
-	TWeakObjectPtr<UMaterialInstanceDynamic> CurrentAmmo_DynMatInst;
+	TWeakObjectPtr<UMaterialInstanceDynamic> CurrentAmmoCounter_DynMatInst;
 	FReticleParams CurrentReticleParams;
 	float BaseCornerScaleFactor;
 	float BaseShapeCutFactor;
-	
 	float _BaseCornerScaleFactor_RoundFired;
 	float _BaseShapeCutFactor_RoundFired;
 	float _BaseCornerScaleFactor_Aiming;
@@ -62,5 +58,5 @@ private:
 	void OnAimingStatusChanged(bool bIsAiming);
 	
 	UFUNCTION()
-	void OnTargetingPlayerStatusChanged (bool bTargeting);
+	void OnTargetingPlayerStatusChanged(bool bTargeting);
 };

@@ -7,8 +7,8 @@
 #include "Combat/CombatComponent.h"
 #include "Components/Image.h"
 #include "Components/TextBlock.h"
+#include "Materials/MaterialInterface.h"
 #include "Weapon/Weapon.h"
-
 
 void UReserveAmmo::NativeOnInitialized()
 {
@@ -21,7 +21,6 @@ void UReserveAmmo::NativeOnInitialized()
 	
 	AShooterCharacter* ShooterCharacter = Cast<AShooterCharacter>(GetOwningPlayer()->GetPawn());
 	if (!IsValid(ShooterCharacter)) return;
-	
 	OnPossessedPawnChanged(nullptr, ShooterCharacter);
 	
 	if (ShooterCharacter->HasWeaponFirstReplicated())
@@ -29,7 +28,7 @@ void UReserveAmmo::NativeOnInitialized()
 		AWeapon* Weapon = IPlayerInterface::Execute_GetCurrentWeapon(ShooterCharacter);
 		if (IsValid(Weapon))
 		{
-			OnCurrentReservedAmmoChanged(IPlayerInterface::Execute_GetReserveAmmo(ShooterCharacter), Weapon->Ammo, Weapon->WeaponIcon);
+			OnCurrentReserveAmmoChanged(IPlayerInterface::Execute_GetReserveAmmo(ShooterCharacter), Weapon->Ammo, Weapon->WeaponIcon);
 		}
 	}
 	else
@@ -40,9 +39,8 @@ void UReserveAmmo::NativeOnInitialized()
 	{
 		AWeapon* Weapon = IPlayerInterface::Execute_GetCurrentWeapon(ShooterCharacter);
 		if (!IsValid(Weapon)) return;
-		OnCurrentReservedAmmoChanged(IPlayerInterface::Execute_GetReserveAmmo(ShooterCharacter), Weapon->Ammo, Weapon->WeaponIcon);
+		OnCurrentReserveAmmoChanged(IPlayerInterface::Execute_GetReserveAmmo(ShooterCharacter), Weapon->Ammo, Weapon->WeaponIcon);
 	}
-	
 }
 
 void UReserveAmmo::OnPossessedPawnChanged(APawn* OldPawn, APawn* NewPawn)
@@ -50,24 +48,20 @@ void UReserveAmmo::OnPossessedPawnChanged(APawn* OldPawn, APawn* NewPawn)
 	UCombatComponent* OldPawnCombatComponent = UCombatComponent::FindCombatComponent(OldPawn);
 	if (IsValid(OldPawnCombatComponent))
 	{
-		//UnBinding delegates from Old Pawn
-		OldPawnCombatComponent->OnCurrentReserveAmmoChanged.RemoveDynamic(this, &ThisClass::OnCurrentReservedAmmoChanged);
+		OldPawnCombatComponent->OnCurrentReserveAmmoChanged.RemoveDynamic(this, &ThisClass::OnCurrentReserveAmmoChanged);
 		OldPawnCombatComponent->OnRoundFired.RemoveDynamic(this, &ThisClass::OnRoundFired);
-		
 	}
 	UCombatComponent* NewPawnCombatComponent = UCombatComponent::FindCombatComponent(NewPawn);
 	if (IsValid(NewPawnCombatComponent))
 	{
 		Image_WeaponIcon->SetRenderOpacity(1.f);
 		Text_Ammo->SetRenderOpacity(1.f);
-		
-		//Binding delegates to New Pawn
-		NewPawnCombatComponent->OnCurrentReserveAmmoChanged.AddDynamic(this, &ThisClass::OnCurrentReservedAmmoChanged);
+		NewPawnCombatComponent->OnCurrentReserveAmmoChanged.AddDynamic(this, &ThisClass::OnCurrentReserveAmmoChanged);
 		NewPawnCombatComponent->OnRoundFired.AddDynamic(this, &ThisClass::OnRoundFired);
 	}
 }
 
-void UReserveAmmo::OnCurrentReservedAmmoChanged(int32 RoundsInReserve, int32 RoundsInWeapon, UMaterialInterface* WeaponIconMaterial)
+void UReserveAmmo::OnCurrentReserveAmmoChanged(int32 RoundsInReserve, int32 RoundsInWeapon, UMaterialInterface* WeaponIconMaterial)
 {
 	if (IsValid(WeaponIconMaterial))
 	{
@@ -100,5 +94,5 @@ void UReserveAmmo::OnWeaponFirstReplicated(AWeapon* Weapon, bool bTargetingPlaye
 	AShooterCharacter* ShooterCharacter = Cast<AShooterCharacter>(GetOwningPlayer()->GetPawn());
 	if (!IsValid(ShooterCharacter)) return;
 	
-	OnCurrentReservedAmmoChanged(IPlayerInterface::Execute_GetReserveAmmo(ShooterCharacter), Weapon->Ammo, Weapon->WeaponIcon);
+	OnCurrentReserveAmmoChanged(IPlayerInterface::Execute_GetReserveAmmo(ShooterCharacter), Weapon->Ammo, Weapon->WeaponIcon);
 }

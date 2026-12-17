@@ -1,1 +1,3 @@
-﻿#include "ShooterTypes/ShooterTypes.h"
+// Copyright Dudar Danylo
+
+#include "ShooterTypes/ShooterTypes.h"

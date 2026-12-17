@@ -1,4 +1,4 @@
-// Copyrigt DudarDanylo
+// Copyright Dudar Danylo
 
 using UnrealBuildTool;
 
@@ -8,11 +8,13 @@ public class FPS : ModuleRules
 	{
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
 	
-		PublicDependencyModuleNames.AddRange(new string[] { "Core", 
+		PublicDependencyModuleNames.AddRange(new string[]
+		{
+			"Core", 
 			"CoreUObject", 
 			"Engine", 
 			"InputCore", 
-			"GameplayTags" ,
+			"GameplayTags",
 			"PhysicsCore",
 			"UMG", "Slate", "SlateCore"
 		});

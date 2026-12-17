@@ -5,7 +5,9 @@
 #include "CoreMinimal.h"
 #include "GameplayTagContainer.h"
 #include "Components/ActorComponent.h"
+#include "GameFramework/Actor.h"
 #include "CombatComponent.generated.h"
+
 
 class UMaterialInstanceDynamic;
 class UWeaponData;
@@ -15,9 +17,9 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_ThreeParams(FReticleChanged, UMaterialInstanc
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_ThreeParams(FAmmoCounterChanged, UMaterialInstanceDynamic*, AmmoCounterDynMatInst, int32, RoundsCurrent, int32, RoundsMax);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_ThreeParams(FRoundFired, int32, RoundsCurrent, int32, RoundsMax, int32, RoundsInReserve);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FAimingStatusChanged, bool, bIsAiming);
-DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FTargetingPlayerStatusChanged, bool, bTargeting);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FTargetingPlayerStatusChanged, bool, bIsAiming);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_ThreeParams(FCurrentReserveAmmoChanged, int32, RoundsInReserve, int32, RoundsInWeapon, UMaterialInterface*, WeaponIconMaterial);
-
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_FiveParams(FRoundReported, AActor*, Attacker, AActor*, Victim, bool, bHit, bool, bHeadShot, bool, bLethal);
 
 UCLASS(ClassGroup=(Custom), meta=(BlueprintSpawnableComponent))
 class FPS_API UCombatComponent : public UActorComponent
@@ -26,15 +28,13 @@ class FPS_API UCombatComponent : public UActorComponent
 
 public:
 	UCombatComponent();
-	virtual void TickComponent(float DeltaTime, ELevelTick TickType,
-	                           FActorComponentTickFunction* ThisTickFunction) override;
+	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 	virtual void GetLifetimeReplicatedProps(TArray<class FLifetimeProperty>& OutLifetimeProps) const override;
-	void BroadcastOnAmmoChanged();
-
-	UFUNCTION(BlueprintPure, Category="FPS|Combat")
-	static UCombatComponent* FindCombatComponent(const AActor* Actor) {return  (IsValid(Actor) ? Actor->FindComponentByClass<UCombatComponent>() : nullptr);	}
 	
-	// Cycle to the next Weapon in the inventory
+	UFUNCTION(BlueprintPure, Category = "FPS|Combat")
+	static UCombatComponent* FindCombatComponent(const AActor* Actor) { return ( IsValid(Actor) ? Actor->FindComponentByClass<UCombatComponent>() : nullptr ); }
+	
+	// Cycle to the next weapon in the inventory
 	void Initiate_CycleWeapon();
 	void Initiate_FireWeapon_Pressed();
 	void Initiate_FireWeapon_Released();
@@ -45,7 +45,8 @@ public:
 	void Notify_CycleWeapon();
 	void Notify_ReloadWeapon();
 	
-	//**DELEGATES
+	void AddAmmo(const FGameplayTag& WeaponType, int32 AmmoAmount);
+	
 	UPROPERTY(BlueprintAssignable)
 	FReticleChanged OnReticleChanged;
 	
@@ -64,7 +65,8 @@ public:
 	UPROPERTY(BlueprintAssignable)
 	FCurrentReserveAmmoChanged OnCurrentReserveAmmoChanged;
 	
-	//DELEGATES **//
+	UPROPERTY(BlueprintAssignable)
+	FRoundReported OnRoundReported;
 	
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "FPS|Weapon")
 	TObjectPtr<UWeaponData> WeaponData;
@@ -88,25 +90,21 @@ public:
 	
 	UPROPERTY(ReplicatedUsing = OnRep_CurrentReserveAmmo)
 	int32 CurrentReserveAmmo;
-	
+
 	bool bHitPlayer;
 
 protected:
 	
-	UPROPERTY(EditDefaultsOnly, Category="FPS|Weapon")
+	UPROPERTY(EditDefaultsOnly, Category = "FPS|Weapon")
 	float TraceLength;
 	
 	UFUNCTION()
 	void BlendOut_CycleWeapon(UAnimMontage* Montage, bool bInterrupted);
-	
 private:
-	
 	TMap<FGameplayTag, int32> ReserveAmmo;
 	bool bHitPlayerLastFrame;
-	
 	bool bTriggerPressed;
 	FTimerHandle FireTimer;
-	
 	void FireTimerFinished();
 	
 	UFUNCTION()
@@ -117,7 +115,7 @@ private:
 	UPROPERTY(Transient, Replicated)
 	TArray<AWeapon*> Inventory;
 	
-	UPROPERTY(EditDefaultsOnly, Category="FPS|Weapon")
+	UPROPERTY(EditDefaultsOnly, Category = "FPS|Weapon")
 	TArray<TSubclassOf<AWeapon>> DefaultWeaponClasses;
 	
 	AWeapon* SpawnWeapon(TSubclassOf<AWeapon> WeaponClass) const;
@@ -126,10 +124,10 @@ private:
 	void Server_Aim(bool bPressed);
 	
 	UFUNCTION(Server, Reliable)
-	void Server_FireWeapon(const FHitResult& HitResult);
+	void Server_FireWeapon(const FHitResult& Hit);
 	
 	UFUNCTION(NetMulticast, Reliable)
-	void Multicast_FireWeapon(const FHitResult& HitResult, int32 AuthAmmo);
+	void Multicast_FireWeapon(const FHitResult& Hit, int32 AuthAmmo);
 	
 	UFUNCTION(Server, Reliable)
 	void Server_DryFire();
@@ -137,14 +135,13 @@ private:
 	UFUNCTION(NetMulticast, Reliable)
 	void Multicast_DryFire();
 	
-	void Local_Aim(bool bPressed);
-	void Local_FireWeapon();
-	
 	UFUNCTION()
 	void OnRep_CurrentReserveAmmo();
 	
-	int32 AdvanceWeaponIndex();
+	void Local_Aim(bool bPressed);
+	void Local_FireWeapon();
 	
+	int32 AdvanceWeaponIndex();
 	int32 Local_WeaponIndex;
 	void Local_CycleWeapon(int32 WeaponIndex);
 	
@@ -155,7 +152,7 @@ private:
 	void Multicast_CycleWeapon(int32 WeaponIndex);
 	
 	void Local_ReloadWeapon();
-
+	
 	UFUNCTION(Server, Reliable)
 	void Server_ReloadWeapon();
 	
@@ -164,8 +161,4 @@ private:
 	
 	UFUNCTION(NetMulticast, Reliable)
 	void Multicast_ReloadWeapon();
-
-	
-	
-	
 };

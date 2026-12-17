@@ -7,9 +7,9 @@
 #include "Engine/DataAsset.h"
 #include "WeaponData.generated.h"
 
-class UAnimSequence;
-class UBlendSpace;
 class UAnimMontage;
+class UBlendSpace;
+class UAnimSequence;
 
 USTRUCT(BlueprintType)
 struct FPlayerAnims
@@ -26,7 +26,7 @@ struct FPlayerAnims
 	TObjectPtr<UAnimSequence> CrouchIdleAnim = nullptr;
 	
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly)
-	TObjectPtr<UAnimSequence> SprintAnim = nullptr;
+    TObjectPtr<UAnimSequence> SprintAnim = nullptr;
 	
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly)
 	TObjectPtr<UBlendSpace> AimOffset_Hip;
@@ -46,47 +46,41 @@ struct FMontageData
 {
 	GENERATED_BODY()
 	
-public:
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="FPS|MontageData")
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly)
 	TObjectPtr<UAnimMontage> EquipMontage = nullptr;
 	
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="FPS|MontageData")
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly)
 	TObjectPtr<UAnimMontage> ReloadMontage = nullptr;
 	
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="FPS|MontageData")
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly)
 	TObjectPtr<UAnimMontage> FireMontage = nullptr;
 	
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="FPS|MontageData")
 	TObjectPtr<UAnimMontage> DryFireMontage = nullptr;
-
 };
 
 UCLASS()
 class FPS_API UWeaponData : public UDataAsset
 {
 	GENERATED_BODY()
-	
 public:
 	
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category =  "FPS|WeaponData|Weapons")
-	TMap<FGameplayTag, FMontageData> WeaponMontages;
-	
-	UPROPERTY(EditDefaultsOnly, Category =  "FPS|WeaponData|Weapons")
+	UPROPERTY(EditDefaultsOnly, Category = "FPS|WeaponData|Weapons")
 	TMap<FGameplayTag, FName> GripPoints;
 	
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category =  "FPS|WeaponData|FirstPerson")
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "FPS|WeaponData|Weapons")
+	TMap<FGameplayTag, FMontageData> WeaponMontages;
+	
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "FPS|WeaponData|FirstPerson")
 	TMap<FGameplayTag, FPlayerAnims> FirstPersonAnims;
 	
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category =  "FPS|WeaponData|ThirdPerson")
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "FPS|WeaponData|ThirdPerson")
 	TMap<FGameplayTag, FPlayerAnims> ThirdPersonAnims;
 	
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category =  "FPS|WeaponData|FirstPerson")
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "FPS|WeaponData|FirstPerson")
 	TMap<FGameplayTag, FMontageData> FirstPersonMontages;
 	
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category =  "FPS|WeaponData|ThirdPerson")
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "FPS|WeaponData|ThirdPerson")
 	TMap<FGameplayTag, FMontageData> ThirdPersonMontages;
-	
-	
-	
 	
 };

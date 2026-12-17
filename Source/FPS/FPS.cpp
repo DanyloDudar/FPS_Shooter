@@ -1,4 +1,4 @@
-// Copyrigt DudarDanylo
+// Copyright Dudar Danylo
 
 #include "FPS.h"
 #include "Modules/ModuleManager.h"

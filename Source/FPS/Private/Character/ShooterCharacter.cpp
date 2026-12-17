@@ -3,13 +3,23 @@
 
 #include "Character/ShooterCharacter.h"
 
+#include "EnhancedInputComponent.h"
+#include "TimerManager.h"
+#include "Animation/AnimInstance.h"
 #include "Camera/CameraComponent.h"
 #include "Combat/CombatComponent.h"
+#include "Components/CapsuleComponent.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Data/WeaponData.h"
+#include "Elimination/EliminationComponent.h"
+#include "FPS/FPS.h"
+#include "Game/ShooterGameModeBase.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/SpringArmComponent.h"
-#include "EnhancedInputComponent.h"
-#include "Data/WeaponData.h"
+#include "Health/HealthComponent.h"
+#include "Kismet/GameplayStatics.h"
 #include "Kismet/KismetMathLibrary.h"
+#include "Player/ShooterPlayerController.h"
 #include "Weapon/Weapon.h"
 
 AShooterCharacter::AShooterCharacter()
@@ -17,7 +27,7 @@ AShooterCharacter::AShooterCharacter()
 	PrimaryActorTick.bCanEverTick = true;
 	
 	GetCharacterMovement()->MovementState.bCanCrouch = true;
-	
+
 	SpringArm = CreateDefaultSubobject<USpringArmComponent>("SpringArm");
 	SpringArm->SetupAttachment(GetRootComponent());
 	SpringArm->TargetArmLength = 0.f;
@@ -33,7 +43,7 @@ AShooterCharacter::AShooterCharacter()
 	Mesh1P->SetupAttachment(FirstPersonCamera);
 	Mesh1P->bOnlyOwnerSee = true;
 	Mesh1P->bOwnerNoSee = false;
-	Mesh1P->CastShadow = false;
+	Mesh1P->bCastDynamicShadow = false;
 	Mesh1P->bReceivesDecals = false;
 	Mesh1P->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::OnlyTickPoseWhenRendered;
 	Mesh1P->PrimaryComponentTick.TickGroup = TG_PrePhysics;
@@ -45,16 +55,40 @@ AShooterCharacter::AShooterCharacter()
 	CombatComponent = CreateDefaultSubobject<UCombatComponent>("CombatComponent");
 	CombatComponent->SetIsReplicated(true);
 	
-	DefaultFieldOfView = 90.f;
+	Elimination = CreateDefaultSubobject<UEliminationComponent>("Elimination");
+	Elimination->SetIsReplicated(false);
+	
+	Health = CreateDefaultSubobject<UHealthComponent>("Health");
+	Health->SetIsReplicated(true);
+	
+	DefaultFieldOfView = 90.0f;
 	TurningStatus = ETurningInPlace::NotTurning;
 	bWeaponFirstReplicated = false;
+	RespawnTime = 3.f;
 }
 
 void AShooterCharacter::BeginPlay()
 {
 	Super::BeginPlay();
 	
+	Health->OnDeathStarted.AddDynamic(this, &ThisClass::OnDeathStarted);
 	FirstPersonCamera->SetFieldOfView(DefaultFieldOfView);
+	StartingAimRotation = FRotator(0.f, GetBaseAimRotation().Yaw, 0.f);
+	
+	if (HasAuthority())
+	{
+		CombatComponent->OnRoundReported.AddDynamic(Elimination, &UEliminationComponent::OnRoundReported);
+	}
+}
+
+void AShooterCharacter::NotifyControllerChanged()
+{
+	Super::NotifyControllerChanged();
+
+	if (AShooterPlayerController* PC = Cast<AShooterPlayerController>(GetController()); IsValid(PC))
+	{
+		PC->bPawnAlive = true;
+	}
 }
 
 void AShooterCharacter::BeginDestroy()
@@ -65,7 +99,6 @@ void AShooterCharacter::BeginDestroy()
 	{
 		CombatComponent->DestroyInventory();
 	}
-	StartingAimRotation = FRotator(0.f, GetBaseAimRotation().Yaw, 0.f);
 }
 
 FRotator AShooterCharacter::GetFixedAimRotation() const
@@ -73,14 +106,13 @@ FRotator AShooterCharacter::GetFixedAimRotation() const
 	FRotator AimRotation = GetBaseAimRotation();
 	if (AimRotation.Pitch > 90.f && !IsLocallyControlled())
 	{
-		// map pitch from [270, 360) to [-90, 0] 
+		// map pitch from [270, 360) to [-90, 0]
 		const FVector2D InRange(270.f, 360.f);
 		const FVector2D OutRange(-90.f, 0.f);
 		AimRotation.Pitch = FMath::GetMappedRangeValueClamped(InRange, OutRange, AimRotation.Pitch);
 	}
 	
 	return AimRotation;
-	
 }
 
 bool AShooterCharacter::HasCurrentWeapon() const
@@ -88,13 +120,12 @@ bool AShooterCharacter::HasCurrentWeapon() const
 	return IsValid(CombatComponent) && CombatComponent->CurrentWeapon != nullptr;
 }
 
-
 void AShooterCharacter::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
 	
 	CalculateTurnInPlaceParameters(DeltaTime);
-	CalculateFABRIK_SocketTransform();
+	CalculateFABRIKSocketTransform();
 }
 
 void AShooterCharacter::CalculateTurnInPlaceParameters(float DeltaTime)
@@ -104,7 +135,7 @@ void AShooterCharacter::CalculateTurnInPlaceParameters(float DeltaTime)
 	float Speed = Velocity.Size();
 	bool bIsInAir = GetCharacterMovement()->IsFalling();
 	
-	if (Speed == 0.f && !bIsInAir) //Standing still && not jumping
+	if (Speed == 0.f && !bIsInAir) // standing still, not jumping
 	{
 		FRotator CurrentAimRotation(0.f, GetBaseAimRotation().Yaw, 0.f);
 		// StartingAimRotation initially set in BeginPlay
@@ -118,7 +149,7 @@ void AShooterCharacter::CalculateTurnInPlaceParameters(float DeltaTime)
 		
 		TurnInPlace(DeltaTime); // interpolates the InterpAO_Yaw value to zero.
 	}
-		
+
 	if (Speed > 0.f || bIsInAir)
 	{
 		StartingAimRotation = FRotator(0.f, GetBaseAimRotation().Yaw, 0.f);
@@ -126,12 +157,11 @@ void AShooterCharacter::CalculateTurnInPlaceParameters(float DeltaTime)
 		
 		FRotator AimRotation = GetBaseAimRotation();
 		FRotator MovementRotation = UKismetMathLibrary::MakeRotFromX(GetVelocity());
-		FRotator DeltaOffset = UKismetMathLibrary::NormalizedDeltaRotator(MovementRotation, AimRotation);
-		MovementOffsetYaw = DeltaOffset.Yaw;
+		MovementOffsetYaw = UKismetMathLibrary::NormalizedDeltaRotator(MovementRotation, AimRotation).Yaw;
 		TurningStatus = ETurningInPlace::NotTurning;
 	}
-	AO_Yaw *=-1.f;
-	
+
+	AO_Yaw *= -1.f;
 }
 
 void AShooterCharacter::TurnInPlace(float DeltaTime)
@@ -148,21 +178,20 @@ void AShooterCharacter::TurnInPlace(float DeltaTime)
 	{
 		InterpAO_Yaw = FMath::FInterpTo(InterpAO_Yaw, 0.f, DeltaTime, 4.0f);
 		AO_Yaw = InterpAO_Yaw;
-		 if (FMath::Abs(AO_Yaw) < 5.f)
-		 {
-		 	TurningStatus = ETurningInPlace::NotTurning;
-		 	StartingAimRotation = FRotator(0.f, GetBaseAimRotation().Yaw, 0.f);
-		 }
+		if (FMath::Abs(AO_Yaw) < 5.f)
+		{
+			TurningStatus = ETurningInPlace::NotTurning;
+			StartingAimRotation = FRotator(0.f, GetBaseAimRotation().Yaw, 0.f);
+		}
 	}
-		
 }
 
-
-void AShooterCharacter::CalculateFABRIK_SocketTransform()
+void AShooterCharacter::CalculateFABRIKSocketTransform()
 {
 	if (IsValid(CombatComponent) && IsValid(CombatComponent->CurrentWeapon) && IsValid(CombatComponent->CurrentWeapon->GetMesh3P()))
 	{
 		FABRIK_SocketTransform = CombatComponent->CurrentWeapon->GetMesh3P()->GetSocketTransform("FABRIK_Socket", RTS_World);
+		
 		FVector OutLocation;
 		FRotator OutRotation;
 		GetMesh()->TransformToBoneSpace(
@@ -176,20 +205,18 @@ void AShooterCharacter::CalculateFABRIK_SocketTransform()
 	}
 }
 
-
 void AShooterCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputComponent)
 {
 	Super::SetupPlayerInputComponent(PlayerInputComponent);
-	
+
 	UEnhancedInputComponent* ShooterInputComponent = CastChecked<UEnhancedInputComponent>(PlayerInputComponent);
 	
 	ShooterInputComponent->BindAction(CycleWeaponAction, ETriggerEvent::Started, this, &ThisClass::Input_CycleWeapon);
 	ShooterInputComponent->BindAction(FireWeaponAction, ETriggerEvent::Started, this, &ThisClass::Input_FireWeapon_Pressed);
 	ShooterInputComponent->BindAction(FireWeaponAction, ETriggerEvent::Completed, this, &ThisClass::Input_FireWeapon_Released);
-	ShooterInputComponent->BindAction(AimWeaponAction, ETriggerEvent::Started, this, &ThisClass::Input_AimWeapon_Pressed);
-	ShooterInputComponent->BindAction(AimWeaponAction, ETriggerEvent::Completed, this, &ThisClass::Input_AimWeapon_Released);
+	ShooterInputComponent->BindAction(AimWeaponAction, ETriggerEvent::Started, this, &ThisClass::Input_Aim_Pressed);
+	ShooterInputComponent->BindAction(AimWeaponAction, ETriggerEvent::Completed, this, &ThisClass::Input_Aim_Released);
 	ShooterInputComponent->BindAction(ReloadWeaponAction, ETriggerEvent::Started, this, &ThisClass::Input_ReloadWeapon);
-	
 }
 
 void AShooterCharacter::PossessedBy(AController* NewController)
@@ -213,7 +240,7 @@ void AShooterCharacter::OnRep_PlayerState()
 
 FName AShooterCharacter::GetWeaponAttachPoint_Implementation(const FGameplayTag& WeaponType) const
 {
-	checkf(CombatComponent->WeaponData, TEXT("No Weapon Data Assets - Please fill out BP_ShooterCharacter"));
+	checkf(CombatComponent->WeaponData, TEXT("No Weapon Data Asset - Please fill out BP_ShooterCharacter"));
 	return CombatComponent->WeaponData->GripPoints.FindChecked(WeaponType);
 }
 
@@ -224,7 +251,6 @@ USkeletalMeshComponent* AShooterCharacter::GetMesh1P_Implementation() const
 
 USkeletalMeshComponent* AShooterCharacter::GetMesh3P_Implementation() const
 {
-	// Default mesh
 	return GetMesh();
 }
 
@@ -257,6 +283,73 @@ void AShooterCharacter::Notify_ReloadWeapon_Implementation()
 	CombatComponent->Notify_ReloadWeapon();
 }
 
+void AShooterCharacter::AddAmmo_Implementation(const FGameplayTag& WeaponType, int32 AmmoAmount)
+{
+	if (HasAuthority() && IsValid(CombatComponent))
+	{
+		CombatComponent->AddAmmo(WeaponType, AmmoAmount);
+	}
+}
+
+bool AShooterCharacter::DoDamage_Implementation(float DamageAmount, AActor* DamageInstigator)
+{
+	if (!IsValid(Health)) return false;
+	
+	if (Health->ChangeHealthByAmount(-DamageAmount, DamageInstigator))
+	{
+		return true; // ChangeHealthByAmount returns true if lethal
+	}
+	
+	const int32 MontageSelection = FMath::RandRange(0, HitReacts.Num() - 1);
+	Multicast_HitReact(MontageSelection);
+	
+	return false;
+}
+
+void AShooterCharacter::Multicast_HitReact_Implementation(int32 MontageIndex)
+{
+	if (GetNetMode() != NM_DedicatedServer && !IsLocallyControlled())
+	{
+		if (HitReacts.IsValidIndex(MontageIndex))
+		{
+			GetMesh()->GetAnimInstance()->Montage_Play(HitReacts[MontageIndex]);
+		}
+	}
+}
+
+void AShooterCharacter::OnDeathStarted()
+{
+	if (HasAuthority())
+	{
+		CombatComponent->DestroyInventory();
+		GetWorld()->GetTimerManager().SetTimer(DeathTimer, this, &ThisClass::DeathTimerFinished, RespawnTime);
+	}
+	if (GetNetMode() != NM_DedicatedServer)
+	{
+		DeathEffects();
+		if (AShooterPlayerController* PC = Cast<AShooterPlayerController>(GetController()); IsValid(PC))
+		{
+			DisableInput(PC);
+			if (PC->IsLocalController())
+			{
+				PC->bPawnAlive = false;
+			}
+		}
+	}
+	GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
+	GetCapsuleComponent()->SetCollisionResponseToChannel(FPSTraceChannels::ECC_Weapon, ECR_Ignore);
+	GetMesh()->SetCollisionResponseToChannel(FPSTraceChannels::ECC_Weapon, ECR_Ignore);
+}
+
+void AShooterCharacter::DeathTimerFinished()
+{
+	AShooterGameModeBase* GM = Cast<AShooterGameModeBase>(UGameplayStatics::GetGameMode(this));
+	if (IsValid(GM))
+	{
+		GM->RequestRespawn(this, GetController());
+	}
+}
+
 void AShooterCharacter::Input_CycleWeapon()
 {
 	CombatComponent->Initiate_CycleWeapon();
@@ -277,17 +370,14 @@ void AShooterCharacter::Input_FireWeapon_Released()
 	CombatComponent->Initiate_FireWeapon_Released();
 }
 
-void AShooterCharacter::Input_AimWeapon_Pressed()
+void AShooterCharacter::Input_Aim_Pressed()
 {
 	CombatComponent->Initiate_Aim_Pressed();
 	OnAim(true);
 }
 
-void AShooterCharacter::Input_AimWeapon_Released()
+void AShooterCharacter::Input_Aim_Released()
 {
 	CombatComponent->Initiate_Aim_Released();
 	OnAim(false);
 }
-
-
-
